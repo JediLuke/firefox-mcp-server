@@ -90,41 +90,41 @@ Each tab gets its own browser context with:
 
 ## Usage Patterns
 
-### Multi-tab Setup for Multiplayer Testing
+### Multi-Session Setup for Multiplayer Testing
 ```javascript
 // Launch and create isolated sessions
-mcp__firefox-control__launch_firefox_multi({headless: false})
-mcp__firefox-control__create_tab({tabId: "player1", url: "http://localhost:4000/game"})
-mcp__firefox-control__create_tab({tabId: "player2", url: "http://localhost:4000/game"})
+mcp__firefox-control__browser_launch({headless: false})
+mcp__firefox-control__session_create({sessionId: "player1", url: "http://localhost:4000/game"})
+mcp__firefox-control__session_create({sessionId: "player2", url: "http://localhost:4000/game"})
 
-// Interact with specific tabs
-mcp__firefox-control__click({tabId: "player1", selector: "button.create-game"})
-mcp__firefox-control__click({tabId: "player2", selector: "button.join-game"})
+// Interact with specific sessions
+mcp__firefox-control__element_click({sessionId: "player1", selector: "button.create-game"})
+mcp__firefox-control__element_click({sessionId: "player2", selector: "button.join-game"})
 ```
 
 ### Phoenix LiveView Debugging
 ```javascript
 // Monitor WebSocket traffic for LiveView
-mcp__firefox-control__get_websocket_messages({tabId: "player1", limit: 10})
+mcp__firefox-control__debug_websocket_messages({sessionId: "player1", limit: 10})
 
 // Get console logs with error filtering
-mcp__firefox-control__get_console_logs({tabId: "player1", types: ["error", "warn"]})
+mcp__firefox-control__debug_console_logs({sessionId: "player1", types: ["error", "warn"]})
 
 // Combined debug feed
-mcp__firefox-control__get_all_debug_activity({tabId: "player1", limit: 50})
+mcp__firefox-control__debug_activity_all({sessionId: "player1", limit: 50})
 ```
 
 ### Enhanced Interactions
 ```javascript
 // Keyboard events for sliders/controls
-mcp__firefox-control__send_key({
+mcp__firefox-control__keyboard_press({
   selector: ".slider-forward", 
   key: "ArrowLeft", 
   repeat: 5
 })
 
 // Drag operations for UI elements
-mcp__firefox-control__drag({
+mcp__firefox-control__element_drag({
   selector: ".draggable-item",
   offsetX: -100,
   duration: 500,
@@ -161,20 +161,20 @@ Uses stdio transport for MCP communication. Typical MCP client configuration:
 ## Best Practices
 
 ### When Testing Multiplayer Applications
-1. Always use descriptive tabId names ("host", "player1", "admin")
-2. Specify tabId explicitly in tool calls for clarity
-3. Use `list_tabs` to verify active sessions
-4. Take screenshots of each tab for visual verification
+1. Always use descriptive sessionId names ("host", "player1", "admin")
+2. Specify sessionId explicitly in tool calls for clarity
+3. Use `session_list` to verify active sessions
+4. Take screenshots of each session for visual verification
 5. Monitor debug feeds for real-time application behavior
 
 ### When Debugging Phoenix LiveView
-1. Use `get_websocket_messages` to track LiveView state updates
+1. Use `debug_websocket_messages` to track LiveView state updates
 2. Monitor console logs for LiveView errors and warnings
-3. Use `get_network_activity` to track HTTP requests
+3. Use `debug_network_activity` to track HTTP requests
 4. Clear debug buffers periodically to manage memory
 
 ### Error Handling
-- Always check if browser is launched before creating tabs
+- Always check if browser is launched before creating sessions
 - Verify elements exist before interaction
-- Use appropriate timeouts for `wait_for_element`
-- Handle tab closure gracefully in error scenarios
+- Use appropriate timeouts for `element_wait`
+- Handle session closure gracefully in error scenarios
