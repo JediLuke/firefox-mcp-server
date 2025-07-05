@@ -1,0 +1,22 @@
+{
+  "name": "firefox-mcp-server",
+  "version": "2.1.0",
+  "description": "MCP server for controlling Firefox browser with multi-tab, drag, and keyboard support",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "start:multi": "node index-multi.js",
+    "start:enhanced": "node index-multi-enhanced.js",
+    "dev": "node --inspect index.js",
+    "dev:multi": "node --inspect index-multi.js",
+    "dev:enhanced": "node --inspect index-multi-enhanced.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^0.5.0",
+    "playwright": "^1.40.0"
+  },
+  "keywords": ["mcp", "firefox", "browser", "automation", "drag", "keyboard", "testing"],
+  "author": "MCP Firefox Server",
+  "license": "MIT"
+}
