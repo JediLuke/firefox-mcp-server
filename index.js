@@ -1439,5 +1439,5 @@ class FirefoxMCPServer {
   }
 }
 
-const server = new DebugEnhancedFirefoxMCPServer();
+const server = new FirefoxMCPServer();
 server.run().catch(console.error);
