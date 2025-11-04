@@ -2,6 +2,10 @@
 
 This MCP server provides Firefox browser automation capabilities through Playwright, allowing you to control Firefox from within your MCP-enabled applications. Features both basic automation and advanced multi-tab debugging capabilities.
 
+<a href="https://glama.ai/mcp/servers/@JediLuke/firefox-mcp-server">
+  <img width="380" height="200" src="https://glama.ai/mcp/servers/@JediLuke/firefox-mcp-server/badge" alt="Firefox Server MCP server" />
+</a>
+
 ## Features
 
 ### Basic Automation
