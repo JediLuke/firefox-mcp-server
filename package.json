@@ -1,22 +1,64 @@
 {
   "name": "firefox-mcp-server",
-  "version": "2.1.0",
-  "description": "MCP server for controlling Firefox browser with multi-tab, drag, and keyboard support",
+  "version": "1.0.0",
+  "description": "Advanced Firefox MCP server with multi-session support, comprehensive debugging, and real-time monitoring. Perfect for web testing, multiplayer applications, and Phoenix LiveView debugging.",
   "main": "index.js",
   "type": "module",
+  "bin": {
+    "firefox-mcp-server": "index.js"
+  },
   "scripts": {
     "start": "node index.js",
-    "start:multi": "node index-multi.js",
-    "start:enhanced": "node index-multi-enhanced.js",
     "dev": "node --inspect index.js",
-    "dev:multi": "node --inspect index-multi.js",
-    "dev:enhanced": "node --inspect index-multi-enhanced.js"
+    "test": "node tests/test.js",
+    "install-firefox": "npx playwright install firefox",
+    "example:basic": "node examples/demo-tibia-simple.js",
+    "example:multiplayer": "node examples/demo-multiplayer.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^0.5.0",
     "playwright": "^1.40.0"
   },
-  "keywords": ["mcp", "firefox", "browser", "automation", "drag", "keyboard", "testing"],
-  "author": "MCP Firefox Server",
-  "license": "MIT"
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/username/firefox-mcp-server.git"
+  },
+  "bugs": {
+    "url": "https://github.com/username/firefox-mcp-server/issues"
+  },
+  "homepage": "https://github.com/username/firefox-mcp-server#readme",
+  "keywords": [
+    "mcp",
+    "firefox",
+    "browser",
+    "automation",
+    "testing",
+    "debugging",
+    "multi-session",
+    "multiplayer",
+    "websocket",
+    "phoenix",
+    "liveview",
+    "playwright",
+    "selenium",
+    "web-testing",
+    "ai-assistant",
+    "llm-tools"
+  ],
+  "author": {
+    "name": "Firefox MCP Server Team",
+    "email": "support@firefox-mcp.dev"
+  },
+  "license": "MIT",
+  "files": [
+    "index.js",
+    "README.md",
+    "CLAUDE.md",
+    "LICENSE",
+    "examples/",
+    "docs/"
+  ]
 }
