@@ -179,6 +179,47 @@ await debug_performance_metrics({
 })
 ```
 
+## ⚙️ Troubleshooting
+
+### Playwright Browser Not Found Error
+If you encounter an error like:
+```
+browserType.launch: Executable doesn't exist at /home/luke/.cache/ms-playwright/firefox-1482/firefox/firefox
+```
+
+**Solution**: The Playwright browsers need to be installed. Run:
+```bash
+# From the firefox-mcp-server directory
+./node_modules/.bin/playwright install firefox
+```
+
+This downloads the Firefox browser binary that Playwright uses for automation. This issue was resolved on 2025-08-03 when the MCP server failed to launch due to missing browser binaries.
+
+## 🔧 Claude Code Configuration
+
+### Local Configuration
+Claude Code uses a project-specific configuration located at:
+```
+/home/luke/workbench/drabardi/.claude/settings.local.json
+```
+
+This configuration includes:
+1. **Enabled MCP Servers**: The `firefox-control` server is enabled in `enabledMcpjsonServers`
+2. **Permissions**: Various tool permissions are whitelisted including all Firefox MCP tools
+
+### MCP Server Configuration
+The Firefox MCP server is configured in Claude Code using:
+```bash
+# Check configured MCP servers
+claude mcp list
+
+# Output shows:
+firefox-control: node /home/luke/workbench/firefox-mcp-server/index.js
+tidewave: http://localhost:4000/tidewave/mcp (SSE)
+```
+
+The server runs from `/home/luke/workbench/firefox-mcp-server/` using the main `index.js` file (which internally uses the `index-multi-debug.js` implementation).
+
 ## 🔧 Configuration Options
 
 ### Session Creation
