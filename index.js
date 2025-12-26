@@ -35,7 +35,14 @@ class FirefoxMCPServer {
     this.networkActivity = new Map(); // tabId -> array of network events
     this.wsMessages = new Map(); // tabId -> array of WebSocket messages
     this.performanceMetrics = new Map(); // tabId -> performance data
-    
+
+    // Canvas performance buffers - per tab
+    this.frameMetrics = new Map(); // tabId -> frame timing data
+    this.canvasMetrics = new Map(); // tabId -> canvas draw call data
+    this.longTasks = new Map(); // tabId -> long task events
+    this.layoutShifts = new Map(); // tabId -> CLS events
+    this.tracingState = new Map(); // tabId -> { active, startTime }
+
     this.setupToolHandlers();
   }
 
@@ -412,6 +419,128 @@ class FirefoxMCPServer {
                 includeWebSocketMonitoring: { type: 'boolean', default: true }
               }
             }
+          },
+
+          // CANVAS PERFORMANCE TOOLS
+          {
+            name: 'perf_tracing',
+            description: 'Control Playwright tracing for comprehensive timeline capture. Generates trace files for detailed performance analysis of game rendering and interactions.',
+            category: 'canvas-performance',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                tabId: { type: 'string' },
+                action: { type: 'string', enum: ['start', 'stop', 'status'], description: 'Tracing action to perform' },
+                path: { type: 'string', default: 'trace.zip', description: 'Output path for trace file (stop action)' },
+                screenshots: { type: 'boolean', default: true, description: 'Include screenshots in trace' },
+                snapshots: { type: 'boolean', default: true, description: 'Include DOM snapshots in trace' }
+              },
+              required: ['action']
+            }
+          },
+          {
+            name: 'perf_resource_timing',
+            description: 'Analyze resource loading performance: asset load times, cache hit rates, and network timing breakdown. Uses Resource Timing API.',
+            category: 'canvas-performance',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                tabId: { type: 'string' },
+                filter: { type: 'string', enum: ['all', 'script', 'img', 'css', 'fetch', 'xmlhttprequest'], default: 'all' },
+                limit: { type: 'number', default: 50 },
+                includeTimingBreakdown: { type: 'boolean', default: true, description: 'Include DNS, TCP, SSL, TTFB breakdown' }
+              }
+            }
+          },
+          {
+            name: 'perf_frame_analysis',
+            description: 'Analyze frame rate and timing using requestAnimationFrame. Measures FPS, detects jank (frames >16.67ms), and identifies frame time distribution. Essential for Canvas 2D game performance.',
+            category: 'canvas-performance',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                tabId: { type: 'string' },
+                action: { type: 'string', enum: ['start', 'stop', 'get', 'clear'], default: 'get' },
+                duration: { type: 'number', default: 5000, description: 'Duration in ms to sample (for start action)' },
+                jankThreshold: { type: 'number', default: 16.67, description: 'Frame time threshold for jank detection (ms)' }
+              }
+            }
+          },
+          {
+            name: 'perf_long_tasks',
+            description: 'Detect long JavaScript tasks (>50ms) blocking the main thread. Uses PerformanceObserver for longtask detection. Critical for identifying game loop bottlenecks.',
+            category: 'canvas-performance',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                tabId: { type: 'string' },
+                action: { type: 'string', enum: ['start', 'stop', 'get', 'clear'], default: 'get' },
+                threshold: { type: 'number', default: 50, description: 'Minimum task duration to capture (ms)' },
+                limit: { type: 'number', default: 100 }
+              }
+            }
+          },
+          {
+            name: 'perf_canvas_metrics',
+            description: 'Monitor Canvas 2D performance: draw call counts, canvas dimensions, and render timing. Hooks into CanvasRenderingContext2D methods to track fillRect, drawImage, stroke, etc.',
+            category: 'canvas-performance',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                tabId: { type: 'string' },
+                action: { type: 'string', enum: ['start', 'stop', 'get', 'snapshot'], default: 'get' },
+                canvasSelector: { type: 'string', default: 'canvas', description: 'CSS selector for target canvas' },
+                trackMethods: {
+                  type: 'array',
+                  items: { type: 'string' },
+                  description: 'Canvas methods to track (default: fillRect, strokeRect, drawImage, fillText, fill, stroke, clearRect, arc)'
+                }
+              }
+            }
+          },
+          {
+            name: 'perf_layout_stability',
+            description: 'Monitor Cumulative Layout Shift (CLS) for elements around the game canvas. Detects unexpected layout shifts that could affect gameplay or user experience.',
+            category: 'canvas-performance',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                tabId: { type: 'string' },
+                action: { type: 'string', enum: ['start', 'stop', 'get', 'clear'], default: 'get' }
+              }
+            }
+          },
+          {
+            name: 'perf_memory_estimation',
+            description: 'Estimate memory usage and detect GC pauses in Firefox. Uses frame time spike analysis since Firefox lacks performance.memory API. Can track object lifecycles via FinalizationRegistry.',
+            category: 'canvas-performance',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                tabId: { type: 'string' },
+                action: { type: 'string', enum: ['start', 'stop', 'get', 'track_objects'], default: 'get' },
+                gcPauseThreshold: { type: 'number', default: 50, description: 'Frame time spike threshold to detect GC (ms)' },
+                objectTypes: {
+                  type: 'array',
+                  items: { type: 'string' },
+                  description: 'Object constructor names to track (for track_objects action)'
+                }
+              }
+            }
+          },
+          {
+            name: 'perf_game_loop',
+            description: 'Instrument game loop to measure phase timing (update/tick, render/draw, idle). Can auto-detect via RAF hook or use manual marking with window.markGameLoopPhase().',
+            category: 'canvas-performance',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                tabId: { type: 'string' },
+                action: { type: 'string', enum: ['start', 'stop', 'get', 'mark_phase'], default: 'get' },
+                phase: { type: 'string', enum: ['update', 'render', 'idle', 'start_frame', 'end_frame'], description: 'Phase to mark (for mark_phase action)' },
+                autoDetect: { type: 'boolean', default: true, description: 'Auto-detect phases by hooking RAF' }
+              }
+            }
           }
         ],
       };
@@ -483,6 +612,24 @@ class FirefoxMCPServer {
             return await this.getAllDebugActivity(args);
           case 'debug_helpers_inject':
             return await this.injectDebuggingHelpers(args);
+
+          // CANVAS PERFORMANCE TOOLS
+          case 'perf_tracing':
+            return await this.controlTracing(args);
+          case 'perf_resource_timing':
+            return await this.getResourceTiming(args);
+          case 'perf_frame_analysis':
+            return await this.analyzeFrameRate(args);
+          case 'perf_long_tasks':
+            return await this.detectLongTasks(args);
+          case 'perf_canvas_metrics':
+            return await this.getCanvasMetrics(args);
+          case 'perf_layout_stability':
+            return await this.monitorLayoutStability(args);
+          case 'perf_memory_estimation':
+            return await this.estimateMemory(args);
+          case 'perf_game_loop':
+            return await this.instrumentGameLoop(args);
 
           default:
             throw new McpError(ErrorCode.MethodNotFound, `Unknown tool: ${name}`);
@@ -988,6 +1135,778 @@ class FirefoxMCPServer {
         text: `Debugging helpers injected into tab '${effectiveTabId}'. Use window.getDebugLogs(), window.getWSMessages(), etc.`
       }]
     };
+  }
+
+  // ========================================
+  // CANVAS PERFORMANCE TOOL IMPLEMENTATIONS
+  // ========================================
+
+  // Helper method for consistent response formatting
+  formatPerfResponse(title, data) {
+    return {
+      content: [{
+        type: 'text',
+        text: `${title}:\n${JSON.stringify(data, null, 2)}`
+      }]
+    };
+  }
+
+  // Tool 1: perf_tracing - Playwright tracing control
+  async controlTracing(args) {
+    const { tabId, action, path = 'trace.zip', screenshots = true, snapshots = true } = args;
+    const effectiveTabId = tabId || this.activeTabId;
+    const page = this.getPage(effectiveTabId);
+    const context = page.context();
+
+    switch (action) {
+      case 'start':
+        await context.tracing.start({
+          screenshots,
+          snapshots,
+          sources: true
+        });
+        this.tracingState.set(effectiveTabId, { active: true, startTime: Date.now() });
+        return this.formatPerfResponse('Tracing', { status: 'started', tabId: effectiveTabId });
+
+      case 'stop':
+        const state = this.tracingState.get(effectiveTabId);
+        const tracePath = path.includes(effectiveTabId) ? path : path.replace('.zip', `_${effectiveTabId}.zip`);
+        await context.tracing.stop({ path: tracePath });
+        this.tracingState.set(effectiveTabId, { active: false });
+        return this.formatPerfResponse('Tracing', {
+          status: 'stopped',
+          path: tracePath,
+          duration: state ? Date.now() - state.startTime : 'unknown'
+        });
+
+      case 'status':
+        const currentState = this.tracingState.get(effectiveTabId);
+        return this.formatPerfResponse('Tracing Status', currentState || { active: false });
+
+      default:
+        throw new Error(`Unknown tracing action: ${action}`);
+    }
+  }
+
+  // Tool 2: perf_resource_timing - Resource loading performance
+  async getResourceTiming(args = {}) {
+    const { tabId, filter = 'all', limit = 50, includeTimingBreakdown = true } = args;
+    const page = this.getPage(tabId || this.activeTabId);
+
+    const resources = await page.evaluate((config) => {
+      const entries = performance.getEntriesByType('resource');
+
+      let filtered = entries;
+      if (config.filter !== 'all') {
+        filtered = entries.filter(e => e.initiatorType === config.filter);
+      }
+
+      const processed = filtered.slice(-config.limit).map(entry => {
+        const result = {
+          name: entry.name.split('/').pop() || entry.name,
+          fullUrl: entry.name,
+          type: entry.initiatorType,
+          duration: Math.round(entry.duration * 100) / 100,
+          transferSize: entry.transferSize,
+          encodedBodySize: entry.encodedBodySize,
+          decodedBodySize: entry.decodedBodySize,
+          cached: entry.transferSize === 0 && entry.decodedBodySize > 0
+        };
+
+        if (config.includeTimingBreakdown) {
+          result.timing = {
+            dns: Math.round((entry.domainLookupEnd - entry.domainLookupStart) * 100) / 100,
+            tcp: Math.round((entry.connectEnd - entry.connectStart) * 100) / 100,
+            ssl: entry.secureConnectionStart > 0 ? Math.round((entry.connectEnd - entry.secureConnectionStart) * 100) / 100 : 0,
+            ttfb: Math.round((entry.responseStart - entry.requestStart) * 100) / 100,
+            download: Math.round((entry.responseEnd - entry.responseStart) * 100) / 100
+          };
+        }
+        return result;
+      });
+
+      const cacheHits = processed.filter(r => r.cached).length;
+
+      return {
+        resources: processed,
+        summary: {
+          total: processed.length,
+          cacheHits: cacheHits,
+          cacheHitRate: processed.length > 0 ? ((cacheHits / processed.length) * 100).toFixed(2) + '%' : '0%',
+          totalTransferSize: processed.reduce((a, r) => a + (r.transferSize || 0), 0),
+          avgDuration: processed.length > 0 ? Math.round(processed.reduce((a, r) => a + r.duration, 0) / processed.length * 100) / 100 : 0
+        }
+      };
+    }, { filter, limit, includeTimingBreakdown });
+
+    return this.formatPerfResponse('Resource Timing', resources);
+  }
+
+  // Tool 3: perf_frame_analysis - FPS and jank detection
+  async analyzeFrameRate(args = {}) {
+    const { tabId, action = 'get', duration = 5000, jankThreshold = 16.67 } = args;
+    const effectiveTabId = tabId || this.activeTabId;
+    const page = this.getPage(effectiveTabId);
+
+    switch (action) {
+      case 'start':
+        await page.evaluate((config) => {
+          window._frameMetrics = {
+            samples: [],
+            startTime: performance.now(),
+            lastFrameTime: performance.now(),
+            analyzing: true,
+            jankThreshold: config.jankThreshold,
+            duration: config.duration
+          };
+
+          function sample() {
+            if (!window._frameMetrics || !window._frameMetrics.analyzing) return;
+
+            const now = performance.now();
+            const delta = now - window._frameMetrics.lastFrameTime;
+
+            window._frameMetrics.samples.push({
+              timestamp: now - window._frameMetrics.startTime,
+              delta: delta,
+              isJank: delta > window._frameMetrics.jankThreshold
+            });
+
+            window._frameMetrics.lastFrameTime = now;
+
+            // Auto-stop after duration
+            if (now - window._frameMetrics.startTime < window._frameMetrics.duration) {
+              requestAnimationFrame(sample);
+            } else {
+              window._frameMetrics.analyzing = false;
+            }
+          }
+          requestAnimationFrame(sample);
+        }, { jankThreshold, duration });
+
+        this.frameMetrics.set(effectiveTabId, { analyzing: true, startTime: Date.now() });
+        return this.formatPerfResponse('Frame Analysis', { status: 'started', duration, jankThreshold });
+
+      case 'stop':
+        await page.evaluate(() => {
+          if (window._frameMetrics) window._frameMetrics.analyzing = false;
+        });
+        return this.formatPerfResponse('Frame Analysis', { status: 'stopped' });
+
+      case 'get':
+        const metrics = await page.evaluate(() => {
+          if (!window._frameMetrics) return { error: 'No frame analysis running. Use action: "start" first.' };
+          const samples = window._frameMetrics.samples;
+          if (samples.length < 2) return { error: 'Insufficient samples', sampleCount: samples.length };
+
+          const deltas = samples.map(s => s.delta).filter(d => d > 0 && d < 1000); // Filter outliers
+          const jankFrames = samples.filter(s => s.isJank);
+
+          const sorted = [...deltas].sort((a, b) => a - b);
+
+          return {
+            sampleCount: samples.length,
+            analyzing: window._frameMetrics.analyzing,
+            duration: samples.length > 0 ? samples[samples.length - 1].timestamp : 0,
+            fps: {
+              average: Math.round(1000 / (deltas.reduce((a, b) => a + b, 0) / deltas.length) * 10) / 10,
+              min: Math.round(1000 / Math.max(...deltas) * 10) / 10,
+              max: Math.round(1000 / Math.min(...deltas) * 10) / 10
+            },
+            frameTimes: {
+              average: Math.round(deltas.reduce((a, b) => a + b, 0) / deltas.length * 100) / 100,
+              min: Math.round(Math.min(...deltas) * 100) / 100,
+              max: Math.round(Math.max(...deltas) * 100) / 100,
+              p50: Math.round(sorted[Math.floor(sorted.length * 0.5)] * 100) / 100,
+              p95: Math.round(sorted[Math.floor(sorted.length * 0.95)] * 100) / 100,
+              p99: Math.round(sorted[Math.floor(sorted.length * 0.99)] * 100) / 100
+            },
+            jank: {
+              count: jankFrames.length,
+              percentage: (jankFrames.length / samples.length * 100).toFixed(2) + '%',
+              threshold: window._frameMetrics.jankThreshold
+            }
+          };
+        });
+        return this.formatPerfResponse('Frame Analysis', metrics);
+
+      case 'clear':
+        await page.evaluate(() => { window._frameMetrics = null; });
+        this.frameMetrics.delete(effectiveTabId);
+        return this.formatPerfResponse('Frame Analysis', { status: 'cleared' });
+
+      default:
+        throw new Error(`Unknown frame analysis action: ${action}`);
+    }
+  }
+
+  // Tool 4: perf_long_tasks - Long task detection
+  async detectLongTasks(args = {}) {
+    const { tabId, action = 'get', threshold = 50, limit = 100 } = args;
+    const effectiveTabId = tabId || this.activeTabId;
+    const page = this.getPage(effectiveTabId);
+
+    switch (action) {
+      case 'start':
+        await page.evaluate((config) => {
+          window._longTasks = [];
+          window._longTaskThreshold = config.threshold;
+
+          if (window._longTaskObserver) {
+            window._longTaskObserver.disconnect();
+          }
+
+          try {
+            window._longTaskObserver = new PerformanceObserver((list) => {
+              for (const entry of list.getEntries()) {
+                if (entry.duration >= window._longTaskThreshold) {
+                  window._longTasks.push({
+                    name: entry.name,
+                    duration: Math.round(entry.duration * 100) / 100,
+                    startTime: Math.round(entry.startTime * 100) / 100,
+                    timestamp: Date.now(),
+                    attribution: entry.attribution ? entry.attribution.map(a => ({
+                      containerType: a.containerType,
+                      containerSrc: a.containerSrc,
+                      containerId: a.containerId
+                    })) : []
+                  });
+                }
+              }
+            });
+
+            window._longTaskObserver.observe({ type: 'longtask', buffered: true });
+            window._longTasksActive = true;
+          } catch (e) {
+            window._longTasksError = e.message;
+            window._longTasksActive = false;
+          }
+        }, { threshold });
+
+        this.longTasks.set(effectiveTabId, []);
+        return this.formatPerfResponse('Long Tasks', { status: 'started', threshold });
+
+      case 'stop':
+        await page.evaluate(() => {
+          if (window._longTaskObserver) {
+            window._longTaskObserver.disconnect();
+            window._longTaskObserver = null;
+          }
+          window._longTasksActive = false;
+        });
+        return this.formatPerfResponse('Long Tasks', { status: 'stopped' });
+
+      case 'get':
+        const tasks = await page.evaluate((config) => {
+          if (window._longTasksError) {
+            return { error: window._longTasksError, supported: false };
+          }
+
+          const allTasks = window._longTasks || [];
+          const recent = allTasks.slice(-config.limit);
+
+          return {
+            active: window._longTasksActive || false,
+            tasks: recent,
+            summary: {
+              count: allTasks.length,
+              totalBlockingTime: Math.round(allTasks.reduce((a, t) => a + Math.max(0, t.duration - 50), 0) * 100) / 100,
+              avgDuration: allTasks.length > 0 ? Math.round(allTasks.reduce((a, t) => a + t.duration, 0) / allTasks.length * 100) / 100 : 0,
+              maxDuration: allTasks.length > 0 ? Math.max(...allTasks.map(t => t.duration)) : 0
+            }
+          };
+        }, { limit });
+
+        return this.formatPerfResponse('Long Tasks', tasks);
+
+      case 'clear':
+        await page.evaluate(() => { window._longTasks = []; });
+        return this.formatPerfResponse('Long Tasks', { status: 'cleared' });
+
+      default:
+        throw new Error(`Unknown long tasks action: ${action}`);
+    }
+  }
+
+  // Tool 5: perf_canvas_metrics - Canvas draw call tracking
+  async getCanvasMetrics(args = {}) {
+    const { tabId, action = 'get', canvasSelector = 'canvas', trackMethods } = args;
+    const effectiveTabId = tabId || this.activeTabId;
+    const page = this.getPage(effectiveTabId);
+
+    const defaultMethods = ['fillRect', 'strokeRect', 'drawImage', 'fillText', 'strokeText', 'fill', 'stroke', 'clearRect', 'arc', 'putImageData'];
+    const methods = trackMethods || defaultMethods;
+
+    switch (action) {
+      case 'start':
+        const startResult = await page.evaluate((config) => {
+          const canvas = document.querySelector(config.selector);
+          if (!canvas) return { error: `Canvas not found: ${config.selector}` };
+
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return { error: 'Could not get 2D context from canvas' };
+
+          window._canvasMetrics = {
+            calls: {},
+            frameDrawCalls: [],
+            currentFrameCalls: 0,
+            startTime: performance.now(),
+            tracking: true,
+            canvasInfo: {
+              width: canvas.width,
+              height: canvas.height,
+              cssWidth: canvas.clientWidth,
+              cssHeight: canvas.clientHeight,
+              pixelRatio: window.devicePixelRatio || 1
+            }
+          };
+
+          // Initialize call counters
+          config.methods.forEach(method => {
+            window._canvasMetrics.calls[method] = 0;
+          });
+
+          // Store original methods and hook them
+          window._canvasOriginalMethods = window._canvasOriginalMethods || {};
+          config.methods.forEach(method => {
+            if (ctx[method] && !window._canvasOriginalMethods[method]) {
+              window._canvasOriginalMethods[method] = ctx[method].bind(ctx);
+              ctx[method] = function(...args) {
+                if (window._canvasMetrics && window._canvasMetrics.tracking) {
+                  window._canvasMetrics.calls[method]++;
+                  window._canvasMetrics.currentFrameCalls++;
+                }
+                return window._canvasOriginalMethods[method](...args);
+              };
+            }
+          });
+
+          // Track per-frame draw calls
+          function trackFrame() {
+            if (!window._canvasMetrics || !window._canvasMetrics.tracking) return;
+
+            window._canvasMetrics.frameDrawCalls.push({
+              timestamp: performance.now() - window._canvasMetrics.startTime,
+              calls: window._canvasMetrics.currentFrameCalls
+            });
+            window._canvasMetrics.currentFrameCalls = 0;
+
+            requestAnimationFrame(trackFrame);
+          }
+          requestAnimationFrame(trackFrame);
+
+          return { success: true, canvasInfo: window._canvasMetrics.canvasInfo };
+        }, { selector: canvasSelector, methods });
+
+        if (startResult.error) {
+          return this.formatPerfResponse('Canvas Metrics', startResult);
+        }
+
+        this.canvasMetrics.set(effectiveTabId, { tracking: true });
+        return this.formatPerfResponse('Canvas Metrics', { status: 'started', ...startResult });
+
+      case 'stop':
+        await page.evaluate(() => {
+          if (window._canvasMetrics) window._canvasMetrics.tracking = false;
+        });
+        return this.formatPerfResponse('Canvas Metrics', { status: 'stopped' });
+
+      case 'get':
+      case 'snapshot':
+        const metrics = await page.evaluate(() => {
+          if (!window._canvasMetrics) return { error: 'No canvas metrics. Use action: "start" first.' };
+
+          const frameData = window._canvasMetrics.frameDrawCalls;
+          const callsPerFrame = frameData.map(f => f.calls);
+
+          return {
+            canvasInfo: window._canvasMetrics.canvasInfo,
+            tracking: window._canvasMetrics.tracking,
+            totalCalls: window._canvasMetrics.calls,
+            grandTotal: Object.values(window._canvasMetrics.calls).reduce((a, b) => a + b, 0),
+            perFrame: callsPerFrame.length > 0 ? {
+              average: Math.round(callsPerFrame.reduce((a, b) => a + b, 0) / callsPerFrame.length * 10) / 10,
+              max: Math.max(...callsPerFrame),
+              min: Math.min(...callsPerFrame)
+            } : null,
+            duration: Math.round((performance.now() - window._canvasMetrics.startTime) * 100) / 100,
+            frameCount: frameData.length
+          };
+        });
+        return this.formatPerfResponse('Canvas Metrics', metrics);
+
+      default:
+        throw new Error(`Unknown canvas metrics action: ${action}`);
+    }
+  }
+
+  // Tool 6: perf_layout_stability - CLS monitoring
+  async monitorLayoutStability(args = {}) {
+    const { tabId, action = 'get' } = args;
+    const effectiveTabId = tabId || this.activeTabId;
+    const page = this.getPage(effectiveTabId);
+
+    switch (action) {
+      case 'start':
+        await page.evaluate(() => {
+          window._layoutShifts = [];
+          window._clsScore = 0;
+
+          if (window._layoutShiftObserver) {
+            window._layoutShiftObserver.disconnect();
+          }
+
+          try {
+            window._layoutShiftObserver = new PerformanceObserver((list) => {
+              for (const entry of list.getEntries()) {
+                if (!entry.hadRecentInput) {
+                  window._clsScore += entry.value;
+                  window._layoutShifts.push({
+                    value: Math.round(entry.value * 10000) / 10000,
+                    startTime: Math.round(entry.startTime * 100) / 100,
+                    timestamp: Date.now(),
+                    sources: entry.sources ? entry.sources.slice(0, 3).map(s => ({
+                      node: s.node ? s.node.tagName : 'unknown',
+                      currentRect: s.currentRect ? {
+                        x: Math.round(s.currentRect.x),
+                        y: Math.round(s.currentRect.y),
+                        width: Math.round(s.currentRect.width),
+                        height: Math.round(s.currentRect.height)
+                      } : null
+                    })) : []
+                  });
+                }
+              }
+            });
+
+            window._layoutShiftObserver.observe({ type: 'layout-shift', buffered: true });
+            window._clsActive = true;
+          } catch (e) {
+            window._clsError = e.message;
+            window._clsActive = false;
+          }
+        });
+
+        this.layoutShifts.set(effectiveTabId, []);
+        return this.formatPerfResponse('Layout Stability', { status: 'started' });
+
+      case 'stop':
+        await page.evaluate(() => {
+          if (window._layoutShiftObserver) {
+            window._layoutShiftObserver.disconnect();
+            window._layoutShiftObserver = null;
+          }
+          window._clsActive = false;
+        });
+        return this.formatPerfResponse('Layout Stability', { status: 'stopped' });
+
+      case 'get':
+        const clsData = await page.evaluate(() => {
+          if (window._clsError) {
+            return { error: window._clsError, supported: false };
+          }
+
+          const score = window._clsScore || 0;
+          return {
+            active: window._clsActive || false,
+            cumulativeScore: Math.round(score * 10000) / 10000,
+            rating: score < 0.1 ? 'good' : score < 0.25 ? 'needs-improvement' : 'poor',
+            shiftCount: (window._layoutShifts || []).length,
+            recentShifts: (window._layoutShifts || []).slice(-10)
+          };
+        });
+
+        return this.formatPerfResponse('Layout Stability (CLS)', clsData);
+
+      case 'clear':
+        await page.evaluate(() => {
+          window._layoutShifts = [];
+          window._clsScore = 0;
+        });
+        return this.formatPerfResponse('Layout Stability', { status: 'cleared' });
+
+      default:
+        throw new Error(`Unknown layout stability action: ${action}`);
+    }
+  }
+
+  // Tool 7: perf_memory_estimation - GC detection and memory tracking
+  async estimateMemory(args = {}) {
+    const { tabId, action = 'get', gcPauseThreshold = 50, objectTypes } = args;
+    const effectiveTabId = tabId || this.activeTabId;
+    const page = this.getPage(effectiveTabId);
+
+    switch (action) {
+      case 'start':
+        await page.evaluate((config) => {
+          window._memoryMetrics = {
+            gcPauses: [],
+            frameTimes: [],
+            lastFrameTime: performance.now(),
+            startTime: performance.now(),
+            tracking: true,
+            gcPauseThreshold: config.gcPauseThreshold
+          };
+
+          function detectGC() {
+            if (!window._memoryMetrics || !window._memoryMetrics.tracking) return;
+
+            const now = performance.now();
+            const delta = now - window._memoryMetrics.lastFrameTime;
+
+            // Only track reasonable frame times (filter out tab switches etc)
+            if (delta < 1000) {
+              window._memoryMetrics.frameTimes.push(delta);
+
+              // Frame time spike likely indicates GC
+              if (delta > window._memoryMetrics.gcPauseThreshold) {
+                window._memoryMetrics.gcPauses.push({
+                  timestamp: now - window._memoryMetrics.startTime,
+                  duration: Math.round(delta * 100) / 100,
+                  suspected: 'gc-pause'
+                });
+              }
+            }
+
+            window._memoryMetrics.lastFrameTime = now;
+            requestAnimationFrame(detectGC);
+          }
+          requestAnimationFrame(detectGC);
+
+          // Check if measureUserAgentSpecificMemory is available
+          window._memoryMetrics.browserMemorySupported = typeof performance.measureUserAgentSpecificMemory === 'function';
+
+        }, { gcPauseThreshold });
+
+        return this.formatPerfResponse('Memory Estimation', { status: 'started', gcPauseThreshold });
+
+      case 'track_objects':
+        await page.evaluate(() => {
+          window._objectTracking = {
+            created: {},
+            collected: {},
+            registry: null
+          };
+
+          if (typeof FinalizationRegistry !== 'undefined') {
+            window._objectTracking.registry = new FinalizationRegistry((type) => {
+              window._objectTracking.collected[type] = (window._objectTracking.collected[type] || 0) + 1;
+            });
+
+            window.trackObject = (obj, type) => {
+              type = type || obj.constructor.name;
+              window._objectTracking.created[type] = (window._objectTracking.created[type] || 0) + 1;
+              window._objectTracking.registry.register(obj, type);
+            };
+
+            window._objectTracking.available = true;
+          } else {
+            window._objectTracking.available = false;
+          }
+        });
+
+        return this.formatPerfResponse('Object Tracking', {
+          status: 'initialized',
+          usage: 'Call window.trackObject(obj, "TypeName") to track objects'
+        });
+
+      case 'stop':
+        await page.evaluate(() => {
+          if (window._memoryMetrics) window._memoryMetrics.tracking = false;
+        });
+        return this.formatPerfResponse('Memory Estimation', { status: 'stopped' });
+
+      case 'get':
+        const memoryData = await page.evaluate(async () => {
+          const metrics = window._memoryMetrics || {};
+          const tracking = window._objectTracking || {};
+
+          let browserMemory = null;
+          if (typeof performance.measureUserAgentSpecificMemory === 'function') {
+            try {
+              browserMemory = await performance.measureUserAgentSpecificMemory();
+            } catch (e) {
+              browserMemory = { error: 'Requires cross-origin isolation' };
+            }
+          }
+
+          const frameTimes = metrics.frameTimes || [];
+          const gcPauses = metrics.gcPauses || [];
+
+          return {
+            tracking: metrics.tracking || false,
+            duration: metrics.startTime ? Math.round(performance.now() - metrics.startTime) : 0,
+            gcPauses: {
+              detected: gcPauses.length,
+              recent: gcPauses.slice(-10),
+              totalPauseTime: Math.round(gcPauses.reduce((a, p) => a + p.duration, 0) * 100) / 100
+            },
+            frameTimeAnalysis: {
+              sampleCount: frameTimes.length,
+              avgFrameTime: frameTimes.length > 0 ? Math.round(frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length * 100) / 100 : 0,
+              spikes: frameTimes.filter(t => t > 50).length
+            },
+            objectTracking: tracking.available !== undefined ? {
+              available: tracking.available,
+              created: tracking.created || {},
+              collected: tracking.collected || {},
+              retained: tracking.created ? Object.keys(tracking.created).reduce((acc, type) => {
+                acc[type] = (tracking.created[type] || 0) - (tracking.collected[type] || 0);
+                return acc;
+              }, {}) : {}
+            } : null,
+            browserMemory: browserMemory
+          };
+        });
+
+        return this.formatPerfResponse('Memory Estimation', memoryData);
+
+      default:
+        throw new Error(`Unknown memory estimation action: ${action}`);
+    }
+  }
+
+  // Tool 8: perf_game_loop - Game loop instrumentation
+  async instrumentGameLoop(args = {}) {
+    const { tabId, action = 'get', phase, autoDetect = true } = args;
+    const effectiveTabId = tabId || this.activeTabId;
+    const page = this.getPage(effectiveTabId);
+
+    switch (action) {
+      case 'start':
+        await page.evaluate((config) => {
+          window._gameLoopMetrics = {
+            frames: [],
+            currentFrame: null,
+            startTime: performance.now(),
+            autoDetect: config.autoDetect
+          };
+
+          // Manual marking API
+          window.markGameLoopPhase = (phase) => {
+            const now = performance.now();
+            const metrics = window._gameLoopMetrics;
+            if (!metrics) return;
+
+            if (phase === 'start_frame' || !metrics.currentFrame) {
+              metrics.currentFrame = {
+                startTime: now - metrics.startTime,
+                phases: {}
+              };
+            }
+
+            if (phase === 'end_frame') {
+              metrics.currentFrame.endTime = now - metrics.startTime;
+              metrics.currentFrame.totalTime = metrics.currentFrame.endTime - metrics.currentFrame.startTime;
+              metrics.frames.push(metrics.currentFrame);
+              // Keep only last 1000 frames
+              if (metrics.frames.length > 1000) metrics.frames.shift();
+              metrics.currentFrame = null;
+            } else if (phase !== 'start_frame') {
+              const prevPhase = Object.keys(metrics.currentFrame.phases).pop();
+              if (prevPhase && !metrics.currentFrame.phases[prevPhase].duration) {
+                metrics.currentFrame.phases[prevPhase].duration =
+                  (now - metrics.startTime) - metrics.currentFrame.phases[prevPhase].startTime;
+              }
+              metrics.currentFrame.phases[phase] = {
+                startTime: now - metrics.startTime
+              };
+            }
+          };
+
+          // Auto-detection via RAF hook
+          if (config.autoDetect && !window._originalRAF) {
+            window._originalRAF = window.requestAnimationFrame;
+            window.requestAnimationFrame = function(callback) {
+              return window._originalRAF.call(window, (timestamp) => {
+                window.markGameLoopPhase('start_frame');
+                const result = callback(timestamp);
+                window.markGameLoopPhase('end_frame');
+                return result;
+              });
+            };
+          }
+        }, { autoDetect });
+
+        return this.formatPerfResponse('Game Loop', {
+          status: 'started',
+          autoDetect,
+          usage: autoDetect ? 'Auto-detecting via RAF' : 'Use window.markGameLoopPhase("update"|"render"|"start_frame"|"end_frame")'
+        });
+
+      case 'mark_phase':
+        if (phase) {
+          await page.evaluate((p) => {
+            if (window.markGameLoopPhase) window.markGameLoopPhase(p);
+          }, phase);
+        }
+        return this.formatPerfResponse('Game Loop', { phase: phase || 'none', marked: true });
+
+      case 'stop':
+        await page.evaluate(() => {
+          if (window._originalRAF) {
+            window.requestAnimationFrame = window._originalRAF;
+            window._originalRAF = null;
+          }
+          if (window._gameLoopMetrics) {
+            window._gameLoopMetrics = null;
+          }
+        });
+        return this.formatPerfResponse('Game Loop', { status: 'stopped' });
+
+      case 'get':
+        const loopData = await page.evaluate(() => {
+          if (!window._gameLoopMetrics) return { error: 'No game loop instrumentation. Use action: "start" first.' };
+
+          const frames = window._gameLoopMetrics.frames;
+          const frameTimes = frames.map(f => f.totalTime || 0).filter(t => t > 0 && t < 1000);
+
+          // Aggregate phase timings
+          const phaseStats = {};
+          frames.forEach(frame => {
+            Object.entries(frame.phases || {}).forEach(([phase, data]) => {
+              if (!phaseStats[phase]) phaseStats[phase] = [];
+              if (data.duration) phaseStats[phase].push(data.duration);
+            });
+          });
+
+          const phaseSummary = {};
+          Object.entries(phaseStats).forEach(([phase, times]) => {
+            if (times.length > 0) {
+              phaseSummary[phase] = {
+                avgTime: Math.round(times.reduce((a, b) => a + b, 0) / times.length * 100) / 100,
+                maxTime: Math.round(Math.max(...times) * 100) / 100,
+                samples: times.length
+              };
+            }
+          });
+
+          return {
+            frameCount: frames.length,
+            autoDetect: window._gameLoopMetrics.autoDetect,
+            duration: Math.round(performance.now() - window._gameLoopMetrics.startTime),
+            timing: frameTimes.length > 0 ? {
+              avgFrameTime: Math.round(frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length * 100) / 100,
+              minFrameTime: Math.round(Math.min(...frameTimes) * 100) / 100,
+              maxFrameTime: Math.round(Math.max(...frameTimes) * 100) / 100,
+              fps: Math.round(1000 / (frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length) * 10) / 10
+            } : null,
+            phases: phaseSummary,
+            recentFrames: frames.slice(-5).map(f => ({
+              totalTime: f.totalTime ? Math.round(f.totalTime * 100) / 100 : null,
+              phases: Object.entries(f.phases || {}).reduce((acc, [k, v]) => {
+                acc[k] = v.duration ? Math.round(v.duration * 100) / 100 : null;
+                return acc;
+              }, {})
+            }))
+          };
+        });
+
+        return this.formatPerfResponse('Game Loop', loopData);
+
+      default:
+        throw new Error(`Unknown game loop action: ${action}`);
+    }
   }
 
   // Copy all the original methods from the base class (abbreviated for space)
