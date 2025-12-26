@@ -22,9 +22,10 @@ The MCP server implementation is in `index.js`.
 
 The server provides:
 - **Class**: `FirefoxMCPServer` (version 1.0.0)
-- **29 MCP tools** for browser automation and debugging
+- **37 MCP tools** for browser automation, debugging, and performance analysis
 - **Multi-session support** with complete isolation
 - **Advanced debugging capabilities** (console logs, WebSocket monitoring, network activity, performance metrics)
+- **Canvas 2D game performance tools** (FPS analysis, draw call tracking, memory estimation)
 
 ## Architecture Overview
 
@@ -43,6 +44,11 @@ The server provides:
 - `this.networkActivity` - Map of tabId → array of network events
 - `this.wsMessages` - Map of tabId → array of WebSocket messages
 - `this.performanceMetrics` - Map of tabId → performance data
+- `this.frameMetrics` - Map of tabId → frame timing data (FPS, jank)
+- `this.canvasMetrics` - Map of tabId → canvas draw call data
+- `this.longTasks` - Map of tabId → long task events
+- `this.layoutShifts` - Map of tabId → CLS events
+- `this.tracingState` - Map of tabId → tracing state
 - `this.activeTabId` - Currently active tab identifier
 
 ### Session Isolation Architecture
@@ -97,6 +103,16 @@ Each session gets its own browser context with:
 - `debug_monitoring_start` - Start/restart comprehensive monitoring
 - `debug_buffers_clear` - Clear accumulated debug data
 
+### Canvas Performance (8 tools)
+- `perf_tracing` - Start/stop Playwright traces for timeline analysis
+- `perf_resource_timing` - Asset loading times, cache hit rates, network breakdown
+- `perf_frame_analysis` - FPS measurement, jank detection, frame time percentiles
+- `perf_long_tasks` - Detect JS tasks >50ms blocking the main thread
+- `perf_canvas_metrics` - Canvas 2D draw call counting and tracking
+- `perf_layout_stability` - Cumulative Layout Shift (CLS) monitoring
+- `perf_memory_estimation` - GC pause detection, object tracking (Firefox workaround)
+- `perf_game_loop` - Game loop phase instrumentation (update/render timing)
+
 ## Usage Patterns
 
 ### Multi-Session Setup for Multiplayer Testing
@@ -141,6 +157,36 @@ element_drag({
 })
 ```
 
+### Canvas Game Performance Monitoring
+```javascript
+// Start comprehensive performance monitoring
+perf_frame_analysis({action: "start", duration: 10000})
+perf_canvas_metrics({action: "start", canvasSelector: "canvas#game"})
+perf_long_tasks({action: "start"})
+perf_memory_estimation({action: "start"})
+
+// ... let the game run ...
+
+// Get performance results
+perf_frame_analysis({action: "get"})
+// Returns: FPS avg/min/max, frame times p50/p95/p99, jank count
+
+perf_canvas_metrics({action: "get"})
+// Returns: draw calls per method (fillRect, drawImage, etc.), calls per frame
+
+perf_long_tasks({action: "get"})
+// Returns: tasks >50ms that blocked the main thread
+
+perf_memory_estimation({action: "get"})
+// Returns: detected GC pauses, frame time spikes
+
+// For detailed timeline analysis
+perf_tracing({action: "start"})
+// ... gameplay ...
+perf_tracing({action: "stop", path: "game-trace.zip"})
+// Open trace.zip in Chrome DevTools or Playwright Trace Viewer
+```
+
 ## Development Notes
 
 ### File Structure
@@ -181,6 +227,14 @@ Uses stdio transport for MCP communication. Typical MCP client configuration:
 2. Monitor console logs for LiveView errors and warnings
 3. Use `debug_network_activity` to track HTTP requests
 4. Clear debug buffers periodically to manage memory
+
+### When Optimizing Game Performance
+1. Start with `perf_frame_analysis` to measure baseline FPS and identify jank
+2. Use `perf_canvas_metrics` to find expensive rendering operations
+3. Check `perf_long_tasks` for JavaScript blocking the main thread
+4. Monitor `perf_memory_estimation` for GC pauses causing stutters
+5. Use `perf_tracing` for detailed timeline analysis when investigating specific issues
+6. Note: Firefox lacks `performance.memory` API - use GC pause detection as a proxy
 
 ### Error Handling
 - Always check if browser is launched before creating sessions
